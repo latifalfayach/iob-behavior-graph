@@ -4,6 +4,7 @@ import re
 import time
 import uuid
 from datetime import datetime, timezone, date
+from zoneinfo import ZoneInfo
 
 import qrcode
 import streamlit as st
@@ -32,6 +33,9 @@ STORY_VERBS = {
 }
 
 END_IDS = {a["id"] for a in ACTIVITIES if a["category"] == "end"}
+APP_TZ = ZoneInfo("Africa/Casablanca")   
+LIVE_START_HOUR = 5    # live tracking available from 5:00 AM...
+LIVE_END_HOUR = 12     # ...until noon; after that the app offers recap only
 
 st.set_page_config(page_title="Morning Companion", page_icon="🌅")
 
@@ -77,6 +81,20 @@ def parse_ts(value):
         return datetime.fromisoformat(str(value))
     except Exception:
         return None
+
+
+def parse_num(value):
+    """Parse a number from the Sheet — tolerant to French-locale comma decimals
+    (Google returns formatted values: '22,5' instead of '22.5')."""
+    try:
+        return float(str(value).replace(",", ".").strip())
+    except Exception:
+        return None
+
+
+def local_now():
+    """Current time in the participants' timezone."""
+    return datetime.now(APP_TZ)
 
 
 # ============ participant (token-based, device-bound identity) ============
@@ -164,18 +182,13 @@ if st.session_state.user_id is None:
             st.session_state.creating = False
             st.rerun()
     else:
-        if not users:
-            st.info("No participants yet — choose 'A new participant'.")
-        else:
-            typed = st.text_input("Your ID", placeholder="e.g. U001").strip().upper()
-            if st.button("Continue", use_container_width=True):
-                if typed in users:
-                    localS.setItem("participant_id", typed)
-                    st.session_state.user_id = typed
-                    st.session_state.token = None
-                    st.rerun()
-                else:
-                    st.error("ID not found — check the spelling, or choose 'A new participant'.")
+        st.markdown("#### 📷 Scan your personal QR code")
+        st.write("Point your phone's camera at the QR code you received when you "
+                 "registered — it opens the app and signs you in automatically. "
+                 "No typing, nothing to remember.")
+        st.caption("On a computer? Open the personal link you saved at registration.")
+        st.info("🔒 Lost your QR code or link? Contact the researcher — "
+                "they'll send you a new one.")
     st.stop()
 
 user_id = st.session_state.user_id
@@ -227,7 +240,7 @@ session = st.session_state.session
 # ---------------- actions ----------------
 def log_activity(activity_id):
     ts = datetime.now(timezone.utc)
-    local = datetime.now().astimezone()
+    local = local_now()
     if chain:  # ignore double tap of the same activity within 60 s
         prev = parse_ts(chain[-1].get("ts_utc"))
         if chain[-1].get("activity_id") == activity_id and prev \
@@ -292,12 +305,10 @@ if session:
         st.markdown(f"**{t}** — {a['icon']} {STORY_VERBS.get(e['activity_id'], e['activity_id'])}")
         st.markdown("<div style='margin-left:12px;color:#C9BBA6'>↓</div>",
                     unsafe_allow_html=True)
-    try:
-        dm = float(session.get("duration_min", 0))
+    dm = parse_num(session.get("duration_min", ""))
+    if dm is not None:
         dur = f"{int(dm // 60)}h {int(dm % 60):02d}m" if dm >= 60 else f"{int(dm)} min"
         st.markdown(f"**Morning duration:** {dur}")
-    except Exception:
-        pass
     st.success("✨ Thanks for logging! See you tomorrow.")
 
 elif mode == "recap":
@@ -489,22 +500,53 @@ elif chain:
 
 else:
     # ---------- No data yet today: choose the mode ----------
+    now_loc = local_now()
+    live_ok = LIVE_START_HOUR <= now_loc.hour < LIVE_END_HOUR
+
+    # "live" was selected but the morning window passed -> back to choice
+    if mode == "live" and not live_ok:
+        st.session_state.mode = None
+        st.rerun()
+
+    if now_loc.hour < LIVE_END_HOUR:
+        greeting = "☀️ Good morning"
+    elif now_loc.hour < 18:
+        greeting = "🌤️ Good afternoon"
+    else:
+        greeting = "🌙 Good evening"
+
     if mode is None:
-        st.markdown(f"## ☀️ Good morning, {user_id}")
+        st.markdown(f"## {greeting}, {user_id}")
         st.caption(date.today().strftime("%A · %B %d"))
-        st.markdown("#### How do you want to log today?")
-        if st.button("⚡  Quick recap — 30 seconds", type="primary",
-                     use_container_width=True):
-            st.session_state.mode = "recap"
-            st.session_state.recall = []
-            st.session_state.recap_anchors = {}
-            st.rerun()
-        st.caption("Tell me what you did this morning, in order. No timers, no pressure.")
-        if st.button("🌅  Log live as I go", use_container_width=True):
-            st.session_state.mode = "live"
-            st.rerun()
-        st.caption("Tap each activity as it happens — precise timestamps.")
-    else:  # mode == "live"
+        if live_ok:
+            st.markdown("#### How do you want to log today?")
+            if st.button("⚡  Quick recap — 30 seconds", type="primary",
+                         use_container_width=True):
+                st.session_state.mode = "recap"
+                st.session_state.recall = []
+                st.session_state.recap_anchors = {}
+                st.rerun()
+            st.caption("Tell me what you did this morning, in order. No timers, no pressure.")
+            if st.button("🌅  Log live as I go", use_container_width=True):
+                st.session_state.mode = "live"
+                st.rerun()
+            st.caption("Tap each activity as it happens — precise timestamps.")
+        else:
+            if now_loc.hour >= LIVE_END_HOUR:
+                st.info("🕛 The morning window has passed — that's okay! "
+                        "Just tell me how it went.")
+            else:
+                st.info(f"🌙 Live tracking opens at {LIVE_START_HOUR}:00. "
+                        "Until then, a quick recap works too.")
+            st.markdown("#### How was your morning?")
+            if st.button("⚡  Quick recap — 30 seconds", type="primary",
+                         use_container_width=True):
+                st.session_state.mode = "recap"
+                st.session_state.recall = []
+                st.session_state.recap_anchors = {}
+                st.rerun()
+            st.caption("Tell me what you did this morning, in order. No timers, no pressure.")
+    else:  # mode == "live" (only reachable inside the live window)
         st.markdown(f"## ☀️ Good morning, {user_id}")
         st.caption(date.today().strftime("%A · %B %d"))
         st.markdown("#### Your morning is about to begin")
