@@ -23,6 +23,7 @@ import json
 import sys
 import time
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 
 from pywebpush import webpush, WebPushException
 
@@ -37,6 +38,15 @@ VAPID_PUBLIC_KEY_PATH ="../app/public_key.pem"
 VAPID_CLAIMS = {"sub": "mailto:lfayach@gmail.com"}   
 AUTO_CLOSE_HOUR = 23   # local time; mornings still open after this get auto-closed
 
+# Consistent-user recap nudges (local participant time)
+MIN_DAYS_FOR_RECAP = 3                  # ~3 logged days = "consistent"
+RECAP_REMINDER_HOURS = [12, 15, 18, 21]  # noon, afternoon, 6 PM, 9 PM
+APP_TZ = ZoneInfo("Africa/Casablanca")       
+
+MORNING_BODY = "Quick check-in — what are you up to?"
+RECAP_BODY = "📝 How was your morning? A 30-second recap keeps your streak going!"
+
+
 
 def _now():
     return datetime.now(timezone.utc)
@@ -49,7 +59,7 @@ def _parse(value):
         return None
 
 
-def send_push(subscription_json, user_id, token):
+def send_push(subscription_json, user_id, token, body=MORNING_BODY):
     try:
         with open(VAPID_PRIVATE_KEY_PATH) as f:
             private_key = f.read().strip()
@@ -63,7 +73,7 @@ def send_push(subscription_json, user_id, token):
             subscription_info=json.loads(subscription_json),
             data=json.dumps({
                 "title": "☀️ Morning Companion",
-                "body": "Quick check-in — what are you up to?",
+                "body": body,
                 "url": url,
             }),
             vapid_private_key=private_key,
@@ -78,12 +88,14 @@ def send_push(subscription_json, user_id, token):
 def check():
     """One pass: send due reminders, return the next deadline (datetime, UTC)."""
     now = _now()
+    now_local = datetime.now(APP_TZ)
     next_deadline = now + timedelta(minutes=10)   # fallback
 
     try:
         subs = sheets_client.get_push_subscriptions()
+        session_counts = sheets_client.count_sessions_by_user()
     except Exception as e:
-        print(f"[check] cannot read push tab: {e}")
+        print(f"[check] cannot read Sheet: {e}")
         return next_deadline
 
     for row in subs:
@@ -98,22 +110,43 @@ def check():
             continue
 
         events = sheets_client.load_today_events(uid)
-        now_local = datetime.now().astimezone()
+        last_reminder = _parse(row.get("last_reminder_utc", ""))
 
         if not events:
-            # no events yet today: remind only during morning hours
+            # ---- 1) morning window: gentle check-in for everyone ----
             if now_local.hour < AUTO_CLOSE_HOUR:
-                last = _parse(row.get("last_reminder_utc", ""))
-                if not last or (now - last) > timedelta(minutes=REMIND_EVERY_MIN):
-                    if send_push(sub_json, uid, tok):
+                if not last_reminder or (now - last_reminder) > timedelta(minutes=REMIND_EVERY_MIN):
+                    if send_push(sub_json, uid, tok, MORNING_BODY):
                         sheets_client.update_push_reminder(uid, now.isoformat(timespec="seconds"))
                         print(f"[check] reminded {uid} (no events yet)")
                     next_deadline = min(next_deadline, now + timedelta(minutes=REMIND_EVERY_MIN))
                 else:
                     next_deadline = min(next_deadline,
-                                        last + timedelta(minutes=REMIND_EVERY_MIN))
+                                        last_reminder + timedelta(minutes=REMIND_EVERY_MIN))
+
+            # ---- 2) fixed recap slots: consistent users only ----
+            if session_counts.get(uid, 0) >= MIN_DAYS_FOR_RECAP:
+                slots = [now_local.replace(hour=h, minute=0, second=0, microsecond=0)
+                         for h in RECAP_REMINDER_HOURS]
+                past_slots = [s for s in slots if s <= now_local]
+                future_slots = [s for s in slots if s > now_local]
+
+                if past_slots:
+                    latest_slot = past_slots[-1]
+                    last_local = last_reminder.astimezone(APP_TZ) if last_reminder else None
+                    # at most one push per slot
+                    if not last_local or last_local < latest_slot:
+                        if send_push(sub_json, uid, tok, RECAP_BODY):
+                            sheets_client.update_push_reminder(
+                                uid, now.isoformat(timespec="seconds"))
+                            print(f"[check] recap nudge to {uid} "
+                                  f"(slot {latest_slot.strftime('%H:%M')})")
+                if future_slots:
+                    next_deadline = min(next_deadline,
+                                        future_slots[0].astimezone(timezone.utc))
             continue
 
+        # ---- events exist but session not closed: silence-based nudges ----
         last_ts = _parse(events[-1].get("ts_utc"))
         if not last_ts:
             continue
@@ -122,17 +155,16 @@ def check():
         if silence > timedelta(hours=GIVE_UP_AFTER_H):
             continue  # gave up — auto-close will handle it at midday
 
-        last_reminder = _parse(row.get("last_reminder_utc", ""))
         due_at = last_ts + timedelta(minutes=SILENCE_MIN)
         if last_reminder:
             due_at = max(due_at, last_reminder + timedelta(minutes=REMIND_EVERY_MIN))
 
-        if now >= due_at:
-            if send_push(sub_json, uid, tok):
+        if now >= due_at and now_local.hour < AUTO_CLOSE_HOUR:
+            if send_push(sub_json, uid, tok, MORNING_BODY):
                 sheets_client.update_push_reminder(uid, now.isoformat(timespec="seconds"))
                 print(f"[check] reminded {uid} after {int(silence.total_seconds()//60)} min silence")
             next_deadline = min(next_deadline, now + timedelta(minutes=REMIND_EVERY_MIN))
-        else:
+        elif now_local.hour < AUTO_CLOSE_HOUR:
             next_deadline = min(next_deadline, due_at)
 
     close_orphan_sessions()
@@ -141,7 +173,7 @@ def check():
 
 def close_orphan_sessions():
     """Auto-close sessions that were started but never finished, at midday."""
-    now_local = datetime.now().astimezone()
+    now_local = datetime.now(APP_TZ)
     if now_local.hour != AUTO_CLOSE_HOUR:
         return
     today = now_local.date().isoformat()

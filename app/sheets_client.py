@@ -19,18 +19,18 @@ _doc = None
 
 
 def _get_doc():
-    """Credentials priority:
-    1. Streamlit secret GCP_SA_B64 (when secrets.toml / Cloud secrets exist)
-    2. Streamlit secret GCP_SERVICE_ACCOUNT_JSON (raw JSON, legacy)
-    3. Environment variable GCP_SA_B64 (scripts / CI)
-    4. Local file CREDENTIALS_FILE (e.g. ../secrets/service_account.json)
+    """Credentials priority (base64 first — it survives Streamlit secrets TOML
+    with zero escaping issues, unlike raw JSON with \n in private_key):
+      1. Streamlit secret GCP_SA_B64        (base64 of service_account.json)
+      2. Streamlit secret GCP_SERVICE_ACCOUNT_JSON  (raw JSON, legacy)
+      3. Environment variable GCP_SA_B64    (scripts / CI)
+      4. Local file ../secrets/service_account.json (development)
     """
     global _doc
     if _doc is None:
         import base64
         import json
         import os
-
         creds = None
 
         def _from_b64(b64, where):
@@ -42,20 +42,15 @@ def _get_doc():
 
         try:
             import streamlit as st
-            try:
-                if "GCP_SA_B64" in st.secrets:
-                    creds = _from_b64(st.secrets["GCP_SA_B64"], "GCP_SA_B64 secret")
-                elif "GCP_SERVICE_ACCOUNT_JSON" in st.secrets:
-                    try:
-                        info = json.loads(st.secrets["GCP_SERVICE_ACCOUNT_JSON"])
-                        creds = Credentials.from_service_account_info(info, scopes=SCOPES)
-                    except Exception as e:
-                        raise RuntimeError(
-                            f"GCP_SERVICE_ACCOUNT_JSON exists but could not be parsed: {e}"
-                        )
-            except FileNotFoundError:
-                # No secrets.toml locally; fall back to env var or local JSON file
-                pass
+            if "GCP_SA_B64" in st.secrets:
+                creds = _from_b64(st.secrets["GCP_SA_B64"], "GCP_SA_B64 secret")
+            elif "GCP_SERVICE_ACCOUNT_JSON" in st.secrets:
+                try:
+                    info = json.loads(st.secrets["GCP_SERVICE_ACCOUNT_JSON"])
+                    creds = Credentials.from_service_account_info(info, scopes=SCOPES)
+                except Exception as e:
+                    raise RuntimeError(
+                        f"GCP_SERVICE_ACCOUNT_JSON exists but could not be parsed: {e}")
         except ModuleNotFoundError:
             pass  # not running inside Streamlit (local scripts)
 
@@ -67,10 +62,8 @@ def _get_doc():
                 raise FileNotFoundError(
                     "No credentials found. Cloud: set GCP_SA_B64 in Streamlit app "
                     "secrets (base64 of your service_account.json). Local: put "
-                    "service_account.json in the secrets/ folder."
-                )
+                    "service_account.json in the secrets/ folder.")
             creds = Credentials.from_service_account_file(CREDENTIALS_FILE, scopes=SCOPES)
-
         client = gspread.authorize(creds)
         _doc = client.open_by_key(SHEET_ID)
     return _doc
@@ -173,6 +166,18 @@ def load_today_session(user_id: str):
         if str(r.get("session_id")) == target:
             return r
     return None
+
+
+def count_sessions_by_user():
+    """Return {user_id: number_of_past_sessions} in ONE read of the sessions tab.
+    Used to detect consistent participants (>= 3 days) for recap nudges."""
+    ws = _get_doc().worksheet("sessions")
+    counts = {}
+    for r in ws.get_all_records():
+        uid = str(r.get("user_id") or "")
+        if uid:
+            counts[uid] = counts.get(uid, 0) + 1
+    return counts
 
 
 # ---------------- telegram (backup reminder channel) ----------------

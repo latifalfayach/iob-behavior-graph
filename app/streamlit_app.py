@@ -187,8 +187,18 @@ if st.session_state.user_id is None:
                  "registered — it opens the app and signs you in automatically. "
                  "No typing, nothing to remember.")
         st.caption("On a computer? Open the personal link you saved at registration.")
-        st.info("🔒 Lost your QR code or link? Contact the researcher — "
-                "they'll send you a new one.")
+        # Recovery path: the researcher gives the participant their ID directly
+        with st.expander("🔑 I lost my QR code"):
+            st.caption("Ask the researcher for your participant ID, then enter it here:")
+            typed = st.text_input("Your ID", placeholder="e.g. U001").strip().upper()
+            if st.button("Continue", use_container_width=True):
+                if typed in users:
+                    localS.setItem("participant_id", typed)
+                    st.session_state.user_id = typed
+                    st.session_state.token = None
+                    st.rerun()
+                else:
+                    st.error("ID not found — check the spelling with the researcher.")
     st.stop()
 
 user_id = st.session_state.user_id
