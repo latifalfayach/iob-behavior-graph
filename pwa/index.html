@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Morning Companion — Reminders</title>
+<title>Morning Companion</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#FAF7F2">
 <style>
@@ -23,12 +23,25 @@
           font-size:1.05rem; box-sizing:border-box; text-align:center; }
   .ok { color:#3E7C4F; } .err { color:#B3402E; }
   small { color:#A29382; }
+  #splash { text-align:center; margin-top:40vh; }
+  #splash .sun { font-size:3rem; }
+  #splash a { color:#A29382; font-size:.85rem; }
 </style>
 </head>
 <body>
-<div class="card">
+
+<!-- Splash shown briefly when the home-screen icon auto-opens the app -->
+<div id="splash" style="display:none">
+  <div class="sun">☀️</div>
+  <p>Opening your morning…</p>
+  <a href="#" id="stopAuto">⚙️ notification settings</a>
+</div>
+
+<div class="card" id="main">
   <h1>☀️ Morning Companion</h1>
-  <p>Enable a <b>gentle reminder</b>: if your morning goes quiet, we'll nudge you once in a while. Nothing else — no spam, ever.</p>
+  <p>This icon is your <b>daily launcher</b>: it opens your morning app already
+     logged in. It can also send a <b>gentle reminder</b> if your morning goes
+     quiet — no spam, ever.</p>
 
   <div id="step-id">
     <p>Your participant ID</p>
@@ -40,15 +53,16 @@
     <p id="who"></p>
     <button class="primary" id="enableBtn" onclick="enablePush()">🔔 Enable gentle reminders</button>
     <p><small id="iosHint" style="display:none">
-      On iPhone: first tap <b>Share → Add to Home Screen</b>, then open the app
-      from your home screen and tap Enable.
+      On iPhone: first tap <b>Share → Add to Home Screen</b>, then open the
+      ☀️ icon from your home screen and tap Enable there.
     </small></p>
+    <button class="ghost" onclick="finish()">Skip — just open my app</button>
     <p id="status"></p>
   </div>
 
   <div id="step-done" style="display:none">
     <p class="ok">✅ All set! You'll get a gentle nudge if your morning goes quiet.</p>
-    <button class="primary" onclick="openApp()">🌅 Open the app</button>
+    <button class="primary" onclick="finish()">🌅 Open the app</button>
   </div>
 </div>
 
@@ -57,28 +71,55 @@ const APP_URL = "https://iob-behavior-graph-ehfisophxqtinrgvxsxryr.streamlit.app
 const VAPID_PUBLIC_KEY = "BC7Mhlxj7HjsRsHxD5H2R3cyfCcMDtN4kQDA2nbnG2Z8SjFSqSJ6DYAcBJrNGN76hEhcij5vtyJK5G819CvV7Fm";   
 const WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbym5AIaUBdu1dQhiAFkf0kOj5Ovc0T1yQpHjrS5doK1Vgu5EcN7wVL8ZjgN57xm3tdr/exec";  
 
-// Token arrives via ?token=... (from the app's link) — it is the login secret.
-// Keep it in this origin's localStorage so reopening the PWA stays linked.
+// ---- identity: token arrives via ?token= (from the app) and is stored here.
+// Home-screen web apps (iOS & Android) keep their own persistent storage,
+// so the token survives forever once this page is installed. ----
 const qp = new URLSearchParams(location.search);
 let token = qp.get("token") || localStorage.getItem("participant_token") || "";
 if (qp.get("token")) localStorage.setItem("participant_token", token);
 let uid = qp.get("id") || localStorage.getItem("participant_uid") || "";
+if (qp.get("id")) localStorage.setItem("participant_uid", uid);
 
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
 const isStandalone = matchMedia("(display-mode: standalone)").matches
                      || navigator.standalone === true;
+
+function appURL() {
+  return token ? `${APP_URL}?token=${encodeURIComponent(token)}`
+               : (uid ? `${APP_URL}?id=${encodeURIComponent(uid)}` : APP_URL);
+}
 
 function show(step) {
   for (const s of ["step-id", "step-push", "step-done"])
     document.getElementById(s).style.display = (s === step) ? "block" : "none";
 }
 
-if (uid) {
-  document.getElementById("who").textContent = "Linked to " + uid + " 🔒";
-  if (isIOS && !isStandalone) document.getElementById("iosHint").style.display = "block";
+// ---- DAILY LAUNCH: opened from the home-screen icon (standalone) with setup
+// already done -> forward straight into the app, logged in. ----
+let autoTimer = null;
+if (isStandalone && token && localStorage.getItem("setup_done") === "1"
+    && !qp.has("stay")) {
+  document.getElementById("main").style.display = "none";
+  document.getElementById("splash").style.display = "block";
+  autoTimer = setTimeout(() => location.replace(appURL()), 800);
+}
+document.getElementById("stopAuto").onclick = (e) => {
+  e.preventDefault();
+  clearTimeout(autoTimer);
+  document.getElementById("splash").style.display = "none";
+  document.getElementById("main").style.display = "block";
   show("step-push");
-} else {
-  show("step-id");
+};
+
+// ---- setup flow (first visit, or when opened in a normal browser tab) ----
+if (!autoTimer) {
+  if (uid) {
+    document.getElementById("who").textContent = "Linked to " + uid + " 🔒";
+    if (isIOS && !isStandalone) document.getElementById("iosHint").style.display = "block";
+    show("step-push");
+  } else {
+    show("step-id");
+  }
 }
 
 function saveId() {
@@ -117,6 +158,7 @@ async function enablePush() {
       headers: { "Content-Type": "text/plain" },
       body: JSON.stringify({ user_id: uid, token: token, subscription: sub.toJSON() }),
     });
+    localStorage.setItem("setup_done", "1");
     show("step-done");
   } catch (e) {
     status.className = "err";
@@ -124,11 +166,10 @@ async function enablePush() {
   }
 }
 
-function openApp() {
-  // Always carry the personal credential back to the app (localStorage is NOT
-  // shared between github.io and streamlit.app origins).
-  location.href = token ? `${APP_URL}?token=${encodeURIComponent(token)}`
-                        : `${APP_URL}?id=${encodeURIComponent(uid)}`;
+// mark setup done (even if notifications were skipped) and open the app
+function finish() {
+  localStorage.setItem("setup_done", "1");
+  location.href = appURL();
 }
 </script>
 </body>

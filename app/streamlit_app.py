@@ -224,10 +224,15 @@ if st.session_state.get("just_created"):
     qrcode.make(f"{APP_URL}?token={st.session_state.token}").save(_buf, format="PNG")
     st.image(_buf.getvalue(), width=240)
     st.code(f"{APP_URL}?token={st.session_state.token}")
-    st.write("One last **optional** step — get a gentle reminder if your morning goes quiet:")
-    st.link_button("🔔 Enable gentle reminders", _pwa_link, use_container_width=True)
-    st.caption("📱 iPhone: on the page that opens, tap **Share → Add to Home Screen** first, "
-               "then tap Enable.")
+    st.markdown("### 📲 Install it like a normal app (one time only)")
+    st.write("Tap the button below to open the **☀️ Morning page**, then add it "
+             "to your home screen:\n"
+             "- **Android (Chrome):** **Install app** or menu **⋮ → Add to Home screen**\n"
+             "- **iPhone (Safari):** **Share → Add to Home Screen**")
+    st.caption("That ☀️ icon becomes your daily launcher: it opens this app "
+               "**already logged in** — on Android AND iPhone. "
+               "You'll never need the QR code again.")
+    st.link_button("☀️ Set up my app icon & reminders", _pwa_link, use_container_width=True)
     if st.button("🌅 Continue to the app", type="primary", use_container_width=True):
         st.session_state.just_created = False
         st.rerun()
