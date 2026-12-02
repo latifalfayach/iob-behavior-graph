@@ -1,4 +1,5 @@
-"""Google Sheets connection layer (Phase 4)."""
+"""Google Sheets connection layer — credentials from Streamlit secrets (cloud)
+or a local service_account.json file (development)."""
 import hashlib
 import secrets as _secrets
 from datetime import date
@@ -40,19 +41,25 @@ def _get_doc():
             except Exception as e:
                 raise RuntimeError(f"{where} exists but could not be decoded: {e}")
 
+        # Read Streamlit secrets IF available. On machines where streamlit is
+        # merely installed (scripts like reminder_checker.py), st.secrets raises
+        # "No secrets found" — catch EVERYTHING and fall through to env/file.
+        sa_b64 = sa_json = None
         try:
             import streamlit as st
-            if "GCP_SA_B64" in st.secrets:
-                creds = _from_b64(st.secrets["GCP_SA_B64"], "GCP_SA_B64 secret")
-            elif "GCP_SERVICE_ACCOUNT_JSON" in st.secrets:
-                try:
-                    info = json.loads(st.secrets["GCP_SERVICE_ACCOUNT_JSON"])
-                    creds = Credentials.from_service_account_info(info, scopes=SCOPES)
-                except Exception as e:
-                    raise RuntimeError(
-                        f"GCP_SERVICE_ACCOUNT_JSON exists but could not be parsed: {e}")
-        except ModuleNotFoundError:
-            pass  # not running inside Streamlit (local scripts)
+            sa_b64 = st.secrets.get("GCP_SA_B64")
+            sa_json = st.secrets.get("GCP_SERVICE_ACCOUNT_JSON")
+        except Exception:
+            pass
+        if sa_b64:
+            creds = _from_b64(sa_b64, "GCP_SA_B64 secret")
+        elif sa_json:
+            try:
+                info = json.loads(sa_json)
+                creds = Credentials.from_service_account_info(info, scopes=SCOPES)
+            except Exception as e:
+                raise RuntimeError(
+                    f"GCP_SERVICE_ACCOUNT_JSON exists but could not be parsed: {e}")
 
         if creds is None and os.environ.get("GCP_SA_B64"):
             creds = _from_b64(os.environ["GCP_SA_B64"], "GCP_SA_B64 env var")
