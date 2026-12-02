@@ -1,16 +1,20 @@
 """Google Sheets connection layer — credentials from Streamlit secrets (cloud)
 or a local service_account.json file (development)."""
 import hashlib
+import os
 import secrets as _secrets
 from datetime import date
 
 import gspread
 from google.oauth2.service_account import Credentials
 
-CREDENTIALS_FILE = "../secrets/service_account.json"
 
-CREDENTIALS_FILE = "../secrets/service_account.json"
-SHEET_ID = "17GfHPSW6CBb67IqSz7zxQ82dozlO5Xq2bGxaXMdKT2w"   
+
+# Anchored to THIS file's location, so scripts work from any working directory
+_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CREDENTIALS_FILE = os.path.join(_BASE_DIR, "..", "secrets", "service_account.json")
+SHEET_ID = "17GfHPSW6CBb67IqSz7zxQ82dozlO5Xq2bGxaXMdKT2w"
+
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/drive",

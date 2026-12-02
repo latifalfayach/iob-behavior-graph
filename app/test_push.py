@@ -10,12 +10,14 @@ issue is about the reminder schedule/rules. If it fails, the error message
 tells you exactly what is broken.
 """
 import json
+import os
 
 from pywebpush import webpush, WebPushException
 
 import sheets_client
 
-VAPID_PRIVATE_KEY_PATH = "../secrets/private_key.pem"
+VAPID_PRIVATE_KEY_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "secrets", "private_key.pem")
 VAPID_CLAIMS = {"sub": "mailto:lfayach@gmail.com"}
 APP_URL ="https://iob-behavior-graph-ehfisophxqtinrgvxsxryr.streamlit.app"
 

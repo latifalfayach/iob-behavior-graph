@@ -34,6 +34,7 @@ the notification opens the app already logged in.
 """
 import argparse
 import json
+import os
 import sys
 import time
 from datetime import datetime, timezone, timedelta
@@ -54,18 +55,18 @@ SLOTS_NO_EVENTS = [10, 12, 16, 20]   # nothing logged today
 SLOTS_UNFINISHED = [12, 16, 20]      # live started but never finished
 AUTO_CLOSE_HOUR = 21                 # after the last slot: close orphans
 
-APP_TZ = ZoneInfo("Europe/Paris")    # <-- your participants' timezone
+APP_TZ = ZoneInfo("Africa/Casablanca") 
 
-VAPID_PRIVATE_KEY_PATH = "../secrets/private_key.pem"
-VAPID_PUBLIC_KEY_PATH ="../app/public_key.pem"
+# Anchored to THIS file's location, so the script works from any directory
+_SECRETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "secrets")
+VAPID_PRIVATE_KEY_PATH = os.path.join(_SECRETS_DIR, "private_key.pem")
+VAPID_PUBLIC_KEY_PATH = os.path.join(_SECRETS_DIR, "public_key.pem")
 VAPID_CLAIMS = {"sub": "mailto:lfayach@gmail.com"}  
-
-APP_URL = "https://iob-behavior-graph-ehfisophxqtinrgvxsxryr.streamlit.app"
+APP_URL = "https://iob-behavior-graph-ehfisophxqtinrgvxsxryr.streamlit.app" 
 
 MORNING_BODY = "Quick check-in — what are you up to?"
 FIRST_SLOT_BODY = "☀️ Don't forget your morning — logging takes 30 seconds!"
 RECAP_BODY = "📝 How was your morning? A 30-second recap keeps your streak going!"
-
 
 
 def _now():
