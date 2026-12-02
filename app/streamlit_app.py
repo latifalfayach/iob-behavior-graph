@@ -332,6 +332,8 @@ elif mode == "recap":
 
     st.markdown(f"## ⚡ Quick recap, {user_id}")
     st.caption("Tap your activities **in the order they happened**. Tap again to remove.")
+    if st.session_state.pop("switched_to_recap", False):
+        st.info("🕛 The morning window has passed — let's finish with a quick recap 🌅")
 
     if "recall" not in st.session_state:
         st.session_state.recall = []
@@ -382,16 +384,19 @@ elif mode == "recap":
             st.stop()
         end_id = "arrive_work" if "work" in end_choice else "staying_home"
         full = recall + [end_id]
-        base = datetime.combine(date.today(), wake_t)
-        end_dt = datetime.combine(date.today(), end_t)
+        base = datetime.combine(date.today(), wake_t).replace(tzinfo=APP_TZ)
+        end_dt = datetime.combine(date.today(), end_t).replace(tzinfo=APP_TZ)
         anchors = dict(st.session_state.get("recap_anchors", {}))
 
         # Timestamps: live-logged activities keep their real time (anchors);
         # newly added ones are interpolated between surrounding anchors.
+        # NOTE: live anchors are UTC-aware, wake/end anchors are APP_TZ-aware —
+        # both must be timezone-aware, otherwise subtraction raises TypeError.
         anchor_points = {}
         for pos, act_id in enumerate(full):
             if act_id in anchors:
-                anchor_points[pos] = datetime.fromisoformat(anchors[act_id])
+                a = datetime.fromisoformat(str(anchors[act_id]))
+                anchor_points[pos] = a if a.tzinfo else a.replace(tzinfo=APP_TZ)
         anchor_points.setdefault(0, base)                  # wake anchor
         anchor_points.setdefault(len(full) - 1, end_dt)    # end anchor
 
@@ -413,9 +418,8 @@ elif mode == "recap":
                 "session_date": today,
                 "seq_index": i + 1,
                 "activity_id": act_id,
-                "ts_utc": ts.isoformat(timespec="seconds") + "+00:00"
-                          if ts.tzinfo is None else ts.isoformat(timespec="seconds"),
-                "local_time": ts.strftime("%H:%M:%S"),
+                "ts_utc": ts.astimezone(timezone.utc).isoformat(timespec="seconds"),
+                "local_time": ts.astimezone(APP_TZ).strftime("%H:%M:%S"),
                 "day_type": day_type,
                 "device": "web",
                 "source": "live" if act_id in anchors else "recall",
@@ -443,6 +447,17 @@ elif mode == "recap":
 
 elif chain:
     # ---------- Live mode in progress ----------
+    # Morning window passed with an unfinished live session -> finish via recap.
+    # Live timestamps are carried over as anchors, so real times stay exact.
+    if local_now().hour >= LIVE_END_HOUR:
+        st.session_state.mode = "recap"
+        st.session_state.recall = [e["activity_id"] for e in chain
+                                   if e["activity_id"] not in END_IDS]
+        st.session_state.recap_anchors = {
+            e["activity_id"]: str(e["ts_utc"]) for e in chain}
+        st.session_state.switched_to_recap = True
+        st.rerun()
+
     current = chain[-1]
     cur = ACTIVITY_BY_ID[current["activity_id"]]
     start = parse_ts(current.get("ts_utc"))
