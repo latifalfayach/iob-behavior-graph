@@ -2,7 +2,7 @@ name: morning-reminders
 
 on:
   schedule:
-    - cron: "*/10 5-13 * * *"   # every 10 min, 05:00-13:00 UTC = 06:00-14:00 (UTC+1)
+    - cron: "*/10 4-21 * * *"   # every 10 min, 04:00-21:00 UTC = 05:00-22:00 Casablanca (UTC+1)
   workflow_dispatch:            # lets you run it manually for testing
 
 jobs:
@@ -29,10 +29,9 @@ jobs:
           mkdir -p secrets
           python -c "import os, base64; open('secrets/service_account.json','wb').write(base64.b64decode(os.environ['GCP_B64']))"
           printf '%s\n' "$VAPID_PEM" > secrets/private_key.pem
-          
+
       - name: Run reminder check
         working-directory: app
         env:
           GCP_SA_B64: ${{ secrets.GCP_SA_B64 }}
         run: python reminder_checker.py
-      
