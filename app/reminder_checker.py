@@ -80,10 +80,48 @@ def _parse(value):
         return None
 
 
+def _pem_to_b64url(pem_text):
+    """Convert a PEM private key to the base64url-DER string that
+    pywebpush's Vapid.from_string() expects."""
+    import base64
+    from cryptography.hazmat.primitives.serialization import (
+        Encoding, NoEncryption, PrivateFormat, load_pem_private_key)
+    key = load_pem_private_key(pem_text.encode(), password=None)
+    der = key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, NoEncryption())
+    return base64.urlsafe_b64encode(der).rstrip(b"=").decode()
+
+
+def _load_vapid_private_key(path):
+    """Return the VAPID private key as a base64url-DER string, whatever
+    format the file is stored in:
+      - raw PEM (starts with -----BEGIN ...)   -> converted to base64url-DER
+      - base64-encoded PEM (whole-file base64) -> decoded, then converted
+      - py-vapid base64url DER string          -> returned as-is
+
+    This prevents crashes like:
+        ValueError: ... ASN.1 parsing error: invalid length
+    which happen when a PEM (or base64-of-PEM, e.g. a GitHub secret
+    restored via echo) is handed to py_vapid, which only parses DER.
+    """
+    import base64
+    with open(path) as f:
+        raw = f.read().strip().replace("\r", "")
+    if raw.startswith("-----BEGIN"):
+        return _pem_to_b64url(raw)
+    # base64 of a PEM (double-encoded secret) -> decode back to PEM first
+    try:
+        padded = raw + "=" * (-len(raw) % 4)
+        decoded = base64.b64decode(padded).decode("utf-8", "ignore").strip()
+        if decoded.startswith("-----BEGIN"):
+            return _pem_to_b64url(decoded)
+    except Exception:
+        pass
+    return raw  # base64url DER — pywebpush parses this natively
+
+
 def send_push(subscription_json, user_id, token, body=MORNING_BODY):
     try:
-        with open(VAPID_PRIVATE_KEY_PATH) as f:
-            private_key = f.read().strip()
+        private_key = _load_vapid_private_key(VAPID_PRIVATE_KEY_PATH)
     except Exception as e:
         print(f"  [push] cannot read VAPID key: {e}")
         return False
@@ -102,6 +140,10 @@ def send_push(subscription_json, user_id, token, body=MORNING_BODY):
         )
         return True
     except WebPushException as e:
+        print(f"  [push] failed for {user_id}: {e}")
+        return False
+    except Exception as e:
+        # a malformed key or subscription must never crash the whole check
         print(f"  [push] failed for {user_id}: {e}")
         return False
 
