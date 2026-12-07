@@ -77,6 +77,7 @@ def main():
                 }),
                 vapid_private_key=private_key,
                 vapid_claims=VAPID_CLAIMS,
+                ttl=43200,
             )
             print(f"✅ Sent to {uid}")
         except WebPushException as e:

@@ -137,6 +137,7 @@ def send_push(subscription_json, user_id, token, body=MORNING_BODY):
             }),
             vapid_private_key=private_key,
             vapid_claims=VAPID_CLAIMS,
+            ttl=43200,
         )
         return True
     except WebPushException as e:
