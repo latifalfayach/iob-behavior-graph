@@ -371,7 +371,8 @@ elif mode == "recap":
     st.markdown("---")
     wake_t = st.time_input("🌅 You woke up around…", dtime(7, 0))
     end_choice = st.radio("Your morning ended with…",
-                          ["🏢 Arrived at work", "🏠 Stayed home"],
+                          ["🏢 Arrived at work", "🚶 Going outside",
+                           "🏠 Stayed home"],
                           horizontal=True)
     end_t = st.time_input("…around", dtime(9, 0))
 
@@ -382,7 +383,9 @@ elif mode == "recap":
         if len(recall) < 3:
             st.warning("Pick at least 3 activities 🌱")
             st.stop()
-        end_id = "arrive_work" if "work" in end_choice else "staying_home"
+        end_id = {"🏢 Arrived at work": "arrive_work",
+                  "🚶 Going outside": "going_outside",
+                  "🏠 Stayed home": "staying_home"}[end_choice]
         full = recall + [end_id]
         base = datetime.combine(date.today(), wake_t).replace(tzinfo=APP_TZ)
         end_dt = datetime.combine(date.today(), end_t).replace(tzinfo=APP_TZ)
@@ -490,10 +493,12 @@ elif chain:
     with st.expander("＋ Something else"):
         activity_grid(remaining[N_SUGGESTIONS:], "more")
 
+    st.button("🏢  I'm at work", type="primary", use_container_width=True,
+              on_click=finish_morning, args=("arrive_work",))
     end_col1, end_col2 = st.columns(2)
     with end_col1:
-        st.button("🏢  I'm at work", type="primary", use_container_width=True,
-                  on_click=finish_morning, args=("arrive_work",))
+        st.button("🚶  Going outside", use_container_width=True,
+                  on_click=finish_morning, args=("going_outside",))
     with end_col2:
         st.button("🏠  Staying home today", use_container_width=True,
                   on_click=finish_morning, args=("staying_home",))

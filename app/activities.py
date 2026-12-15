@@ -1,4 +1,4 @@
-"""Closed 15-activity taxonomy for the morning-routine domain."""
+"""Closed 16-activity taxonomy for the morning-routine domain."""
 
 ACTIVITIES = [
     {"id": "wake_up",     "label": "Wake up",                 "icon": "🌅", "category": "start"},
@@ -15,6 +15,7 @@ ACTIVITIES = [
     {"id": "leave_home",  "label": "Leave home",              "icon": "🚪", "category": "transition"},
     {"id": "commute",     "label": "Commute",                 "icon": "🚌", "category": "transition"},
     {"id": "arrive_work", "label": "Arrive at work",          "icon": "🏢", "category": "end"},
+    {"id": "going_outside","label": "Going outside",          "icon": "🚶", "category": "end"},
     {"id": "staying_home","label": "Staying home today",      "icon": "🏠", "category": "end"},
 ]
 
