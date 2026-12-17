@@ -228,7 +228,8 @@ def append_session(row: dict):
          row.get("closed_by", "user")],
         value_input_option="RAW",
     )
-    _cache_drop(f"session:{row['user_id']}")
+    _cache_drop(f"session:{row['user_id']}", f"completed_days:{row['user_id'].upper()}")
+
 
 
 def load_today_session(user_id: str):
@@ -291,3 +292,24 @@ def update_push_reminder(user_id: str, iso_ts: str):
     ws = _ws("push")
     cell = _with_retry(ws.find, user_id)
     _with_retry(ws.update_cell, cell.row, 4, iso_ts)
+
+
+def count_completed_days(user_id: str) -> int:
+    """Distinct dates with a COMPLETED session for this participant.
+    Counts finished mornings, not calendar days since registration,
+    so missed days never shorten the study."""
+    uid = str(user_id or "").strip().upper()
+    ckey = f"completed_days:{uid}"
+    hit, val = _cache_get(ckey)
+    if hit:
+        return val
+
+    ws = _ws("sessions")
+    rows = _with_retry(ws.get_all_records)
+    done_dates = {
+        str(r.get("session_date", "")).strip()
+        for r in rows
+        if str(r.get("user_id", "")).strip().upper() == uid
+        and str(r.get("complete", "")).strip().lower() in ("true", "1", "yes")
+    }
+    return _cache_set(ckey, len(done_dates), ttl_sec=60)

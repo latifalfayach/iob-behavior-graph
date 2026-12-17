@@ -36,6 +36,7 @@ END_IDS = {a["id"] for a in ACTIVITIES if a["category"] == "end"}
 APP_TZ = ZoneInfo("Africa/Casablanca")   
 LIVE_START_HOUR = 5    # live tracking available from 5:00 AM...
 LIVE_END_HOUR = 12     # ...until noon; after that the app offers recap only
+TARGET_DAYS = 10   # each participant completes exactly 10 mornings
 
 st.set_page_config(page_title="Morning Companion", page_icon="🌅")
 
@@ -250,6 +251,7 @@ if st.session_state.get("loaded_for") != user_id:
 
 chain = st.session_state.chain
 session = st.session_state.session
+days_done = sheets_client.count_completed_days(user_id)
 
 
 # ---------------- actions ----------------
@@ -305,6 +307,19 @@ def activity_grid(items, key_prefix):
             st.button(f"{act['icon']}  {act['label']}", key=f"{key_prefix}_{act['id']}",
                       use_container_width=True, on_click=log_activity, args=(act["id"],))
 
+def show_progress_card(days_done):
+    """Small 10-day collection tracker. Personal per participant."""
+    if days_done >= TARGET_DAYS:
+        st.markdown(f"""<div class="card">
+            <div style="font-size:2rem">🎉</div>
+            <div style="font-size:1.15rem;font-weight:600">
+                {TARGET_DAYS}/{TARGET_DAYS} days completed</div>
+            <div style="color:#6B6259">Thank you for participating —
+                you've completed the study! 🧡</div>
+        </div>""", unsafe_allow_html=True)
+    else:
+        st.markdown(f"**📅 Day {days_done} / {TARGET_DAYS}** of your data collection")
+        st.progress(days_done / TARGET_DAYS)
 
 # ================= SCREENS =================
 mode = st.session_state.get("mode")
@@ -313,6 +328,7 @@ if session:
     # ---------- Morning story ----------
     st.markdown(f"## ☀️ Good morning, {user_id}")
     st.caption(date.today().strftime("%A · %B %d"))
+    show_progress_card(days_done)
     st.markdown("### Your morning story")
     for e in chain:
         a = ACTIVITY_BY_ID.get(e["activity_id"], {"icon": "•"})
@@ -553,6 +569,7 @@ else:
     if mode is None:
         st.markdown(f"## {greeting}, {user_id}")
         st.caption(date.today().strftime("%A · %B %d"))
+        show_progress_card(days_done)
         if live_ok:
             st.markdown("#### How do you want to log today?")
             if st.button("⚡  Quick recap — 30 seconds", type="primary",
